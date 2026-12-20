@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QuickScan Medical - BIDISHA MEDICAL HALL</title>
+  <!-- Barcode Scanner -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <!-- OCR Engine for Batch Info -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #0f766e;       /* Medical Teal */
+      --primary-light: #14b8a6;
+      --accent: #ec4899;        /* Pink underline & reticle like QuickScan */
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --border: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f1f5f9; color: var(--text); padding-bottom: 76px; }
+
+    /* Header & Tabs */
+    .topbar {
+      background: #1f2937;
+      color: #fff;
+      padding: 12px 14px 0;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    }
+    .topbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .topbar-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge-shop {
+      font-size: 0.7rem;
+      background: var(--primary);
+      padding: 3px 8px;
+      border-radius: 99px;
+      font-weight: 600;
+    }
+    .scan-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .scan-tab {
+      background: transparent;
+      border: none;
+      color: #9ca3af;
+      padding: 11px 6px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+    }
+    .scan-tab.active {
+      color: #fff;
+      border-bottom-color: var(--accent);
+    }
+
+    /* Main Containers */
+    .view { display: none; padding: 12px; max-width: 680px; margin: 0 auto; }
+    .view.active { display: block; }
+
+    /* Scanner Box */
+    .scanner-wrap {
+      position: relative;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      min-height: 250px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+    #batchVideo, #previewImg {
+      width: 100%;
+      max-height: 310px;
+      object-fit: cover;
+      display: block;
+    }
+    #previewImg { display: none; }
+    .reticle {
+      position: absolute;
+      inset: 14% 10%;
+      border: 2px solid rgba(236, 72, 153, 0.85);
+      border-radius: 14px;
+      box-shadow: 0 0 0 9999px rgba(0,0,0,0.45);
+      pointer-events: none;
+    }
+    .reticle-label {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15,23,42,0.82);
+      color: #fff;
+      padding: 4px 12px;
+      border-radius: 99px;
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+    #barcodeReader { width: 100%; min-height: 240px; }
+
+    /* Action Buttons */
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 11px 12px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-dark { background: #334155; color: #fff; }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid #cbd5e1; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 6px 10px; font-size: 0.78rem; border-radius: 8px; }
+    .btn-full { width: 100%; }
+
+    /* Cards & Forms */
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 2px 8px rgba(15,23,42,0.06);
+      margin-bottom: 12px;
+    }
+    .card h3 { font-size: 0.96rem; margin-bottom: 10px; color: var(--primary); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .field { margin-bottom: 9px; }
+    .field label { display: block; font-size: 0.76rem; color: var(--muted); font-weight: 600; margin-bottom: 3px; }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      background: #f8fafc;
+    }
+    .field input:focus { outline: none; border-color: var(--primary); background: #fff; }
+
+    /* Status Bar */
+    .status-bar {
+      background: #e0f2fe;
+      color: #0369a1;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 10px;
+      display: none;
+    }
+    .status-bar.show { display: block; }
+    .status-bar.error { background: #fee2e2; color: #b91c1c; }
+
+    /* Lists & Tables */
+    .item-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 8px;
+      background: #fff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .item-info h4 { font-size: 0.92rem; margin-bottom: 2px; }
+    .item-meta { font-size: 0.75rem; color: var(--muted); line-height: 1.4; }
+    .tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      margin-right: 4px;
+    }
+    .tag-low { background: #fef3c7; color: #b45309; }
+    .tag-exp { background: #fee2e2; color: #b91c1c; }
+    .tag-ok { background: #dcfce7; color: #166534; }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      z-index: 60;
+      box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+    }
+    .nav-btn {
+      background: none;
+      border: none;
+      padding: 10px 4px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .nav-btn.active { color: var(--primary); }
+    .nav-icon { font-size: 1.2rem; }
+    .cart-badge {
+      background: var(--accent);
+      color: #fff;
+      border-radius: 99px;
+      padding: 0 5px;
+      font-size: 0.65rem;
+      margin-left: 2px;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 99px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s;
+      z-index: 100;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+
+    /* Print Bill */
+    @media print {
+      body * { visibility: hidden; }
+      #printArea, #printArea * { visibility: visible; }
+      #printArea { position: absolute; left: 0; top: 0; width: 100%; background: #fff; padding: 16px; }
+    }
+    #printArea { display: none; }
+    .bill-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.82rem; }
+    .bill-table th, .bill-table td { border-bottom: 1px solid #e2e8f0; padding: 6px 4px; text-align: left; }
+    .bill-table th:last-child, .bill-table td:last-child { text-align: right; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="topbar-title">
+        <span>Billing via QuickScan</span>
+      </div>
+      <span class="badge-shop">BIDISHA MEDICAL</span>
+    </div>
+    <div class="scan-tabs" id="scannerModeTabs">
+      <button class="scan-tab active" onclick="switchScanMode('batch')">Scan Batch Info</button>
+      <button class="scan-tab" onclick="switchScanMode('barcode')">Scan Barcode</button>
+    </div>
+  </header>
+
+  <!-- VIEW 1: SCANNER -->
+  <main id="view-scan" class="view active">
+    <div id="statusBar" class="status-bar"></div>
+
+    <!-- Batch Info OCR Box -->
+    <div id="batchScanSection">
+      <div class="scanner-wrap">
+        <video id="batchVideo" autoplay playsinline muted></video>
+        <img id="previewImg" alt="Captured medicine strip" />
+        <div class="reticle"></div>
+        <div class="reticle-label">Align Batch No, Mfg, Exp &amp; MRP inside box</div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="startBatchCamera()">📷 Live Camera</button>
+        <button class="btn btn-accent" onclick="captureAndOCR()">⚡ Capture &amp; Scan</button>
+      </div>
+      <div class="btn-row">
+        <label class="btn btn-outline" style="cursor:pointer;">
+          📁 Photo / Gallery
+          <input type="file" accept="image/*" capture="environment" hidden onchange="handleImageUploadOCR(event)" />
+        </label>
+        <button class="btn btn-dark" onclick="stopAllCameras()">⏹ Stop Camera</button>
+      </div>
+    </div>
+
+    <!-- Barcode Scanner Box -->
+    <div id="barcodeScanSection" style="display:none;">
+      <div class="scanner-wrap">
+        <div id="barcodeReader"></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="startBarcodeCamera()">📷 Start Barcode</button>
+        <label class="btn btn-outline" style="cursor:pointer;">
+          📁 Scan From Photo
+          <input type="file" accept="image/*" capture="environment" hidden onchange="handleBarcodeFile(event)" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Extracted Medicine Form -->
+    <div class="card">
+      <h3>Medicine Details (Auto-Filled)</h3>
+      <div class="grid-2">
+        <div class="field">
+          <label>Medicine / Product Name *</label>
+          <input id="fName" type="text" placeholder="e.g. Paracetamol 650" />
+        </div>
+        <div class="field">
+          <label>Barcode / SKU</label>
+          <input id="fBarcode" type="text" placeholder="Auto or manual" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Batch No.</label>
+          <input id="fBatch" type="text" placeholder="e.g. LAL25018" />
+        </div>
+        <div class="field">
+          <label>MRP (₹) *</label>
+          <input id="fMrp" type="number" step="0.01" placeholder="160.00" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Mfg. Date (MM/YYYY)</label>
+          <input id="fMfg" type="text" placeholder="01/2025" />
+        </div>
+        <div class="field">
+          <label>Expiry Date (MM/YYYY)</label>
+          <input id="fExp" type="text" placeholder="12/2026" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Stock Qty (Strips/Units)</label>
+          <input id="fQty" type="number" value="10" min="1" />
+        </div>
+        <div class="field">
+          <label>Bill Qty</label>
+          <input id="fBillQty" type="number" value="1" min="1" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-bottom:0;">
+        <button class="btn btn-primary" onclick="saveToInventory()">💾 Save Stock</button>
+        <button class="btn btn-accent" onclick="addFormToCart()">🛒 Add to Bill</button>
+      </div>
+    </div>
+
+    <div class="card" id="rawOcrCard" style="display:none;">
+      <h3>Raw OCR Text (Debug)</h3>
+      <textarea id="rawOcrText" rows="4" style="width:100%;font-size:0.75rem;padding:6px;border-radius:6px;border:1px solid #cbd5e1;"></textarea>
+    </div>
+  </main>
+
+  <!-- VIEW 2: INVENTORY -->
+  <main id="view-inventory" class="view">
+    <div class="card">
+      <h3>Stock Inventory (<span id="invCount">0</span>)</h3>
+      <div class="field">
+        <input id="invSearch" type="text" placeholder="Search medicine, batch or barcode..." oninput="renderInventory()" />
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-outline btn-sm" onclick="exportCSV()">⬇ Export CSV</button>
+        <button class="btn btn-outline btn-sm" onclick="exportJSON()">⬇ Backup JSON</button>
+      </div>
+    </div>
+    <div id="inventoryList"></div>
+  </main>
+
+  <!-- VIEW 3: BILLING / CART -->
+  <main id="view-billing" class="view">
+    <div class="card">
+      <h3>New Cash Memo</h3>
+      <div class="grid-2">
+        <div class="field">
+          <label>Patient / Customer Name</label>
+          <input id="custName" type="text" placeholder="Walk-in Customer" />
+        </div>
+        <div class="field">
+          <label>Doctor Name (Optional)</label>
+          <input id="docName" type="text" placeholder="Dr. ..." />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Discount (%)</label>
+          <input id="billDiscount" type="number" value="0" min="0" max="100" oninput="renderCart()" />
+        </div>
+        <div class="field">
+          <label>GST (%)</label>
+          <input id="billGst" type="number" value="0" min="0" max="28" oninput="renderCart()" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Cart Items</h3>
+      <div id="cartList"></div>
+      <hr style="margin:10px 0;border:none;border-top:1px solid #e2e8f0;" />
+      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:1.05rem;">
+        <span>Grand Total:</span>
+        <span id="cartTotal">₹0.00</span>
+      </div>
+      <div class="btn-row" style="margin-top:12px;margin-bottom:0;">
+        <button class="btn btn-primary" onclick="finalizeAndPrint()">🖨 Save &amp; Print Bill</button>
+        <button class="btn btn-dark" onclick="shareWhatsApp()">💬 WhatsApp</button>
+      </div>
+      <button class="btn btn-danger btn-sm btn-full" style="margin-top:8px;" onclick="clearCart()">Clear Cart</button>
+    </div>
+  </main>
+
+  <!-- VIEW 4: HISTORY & SETTINGS -->
+  <main id="view-history" class="view">
+    <div class="card">
+      <h3>Shop Setup</h3>
+      <div class="field">
+        <label>Shop Name</label>
+        <input id="shopName" type="text" />
+      </div>
+      <div class="field">
+        <label>Address / Phone</label>
+        <input id="shopAddr" type="text" />
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="saveSettings()">Save Settings</button>
+    </div>
+    <div class="card">
+      <h3>Sales History (<span id="histCount">0</span>)</h3>
+      <div id="historyList"></div>
+    </div>
+  </main>
+
+  <!-- Hidden Printable Receipt -->
+  <div id="printArea"></div>
+
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" onclick="switchView('scan', this)">
+      <span class="nav-icon">📷</span>QuickScan
+    </button>
+    <button class="nav-btn" onclick="switchView('inventory', this)">
+      <span class="nav-icon">📦</span>Inventory
+    </button>
+    <button class="nav-btn" onclick="switchView('billing', this)">
+      <span class="nav-icon">🧾</span>Billing <span id="cartBadge" class="cart-badge">0</span>
+    </button>
+    <button class="nav-btn" onclick="switchView('history', this)">
+      <span class="nav-icon">📊</span>History
+    </button>
+  </nav>
+
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+  <div id="toast"></div>
+
+  <script>
+    // ---------- State & Storage ----------
+    const LS_INV = 'bmh_quickscan_inv_v1';
+    const LS_HIST = 'bmh_quickscan_hist_v1';
+    const LS_SET = 'bmh_quickscan_set_v1';
+
+    let inventory = JSON.parse(localStorage.getItem(LS_INV) || '[]');
+    let history = JSON.parse(localStorage.getItem(LS_HIST) || '[]');
+    let settings = JSON.parse(localStorage.getItem(LS_SET) || '{"name":"BIDISHA MEDICAL HALL","addr":"Assam"}');
+    let cart = [];
+
+    let batchStream = null;
+    let html5Qr = null;
+    let currentScanMode = 'batch';
+
+    document.getElementById('shopName').value = settings.name;
+    document.getElementById('shopAddr').value = settings.addr;
+
+    function saveData() {
+      localStorage.setItem(LS_INV, JSON.stringify(inventory));
+      localStorage.setItem(LS_HIST, JSON.stringify(history));
+      localStorage.setItem(LS_SET, JSON.stringify(settings));
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    function setStatus(msg, isError = false) {
+      const bar = document.getElementById('statusBar');
+      bar.textContent = msg;
+      bar.className = 'status-bar show' + (isError ? ' error' : '');
+    }
+
+    function clearStatus() {
+      document.getElementById('statusBar').className = 'status-bar';
+    }
+
+    // ---------- Navigation ----------
+    function switchView(viewName, btn) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById('view-' + viewName).classList.add('active');
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('scannerModeTabs').style.display = (viewName === 'scan') ? 'grid' : 'none';
+      if (viewName !== 'scan') stopAllCameras();
+      if (viewName === 'inventory') renderInventory();
+      if (viewName === 'billing') renderCart();
+      if (viewName === 'history') renderHistory();
+    }
+
+    function switchScanMode(mode) {
+      currentScanMode = mode;
+      stopAllCameras();
+      clearStatus();
+      const tabs = document.querySelectorAll('.scan-tab');
+      tabs[0].classList.toggle('active', mode === 'batch');
+      tabs[1].classList.toggle('active', mode === 'barcode');
+      document.getElementById('batchScanSection').style.display = mode === 'batch' ? 'block' : 'none';
+      document.getElementById('barcodeScanSection').style.display = mode === 'barcode' ? 'block' : 'none';
+    }
+
+    // ---------- Camera Management ----------
+    async function stopAllCameras() {
+      if (batchStream) {
+        batchStream.getTracks().forEach(t => t.stop());
+        batchStream = null;
+      }
+      if (html5Qr && html5Qr.isScanning) {
+        try { await html5Qr.stop(); } catch (e) {}
+      }
+    }
+
+    async function startBatchCamera() {
+      await stopAllCameras();
+      const video = document.getElementById('batchVideo');
+      const img = document.getElementById('previewImg');
+      img.style.display = 'none';
+      video.style.display = 'block';
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus('Live camera blocked on this URL (file:// or content://). Use "Photo / Gallery" button instead!', true);
+        return;
+      }
+      try {
+        batchStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        video.srcObject = batchStream;
+        clearStatus();
+      } catch (err) {
+        setStatus('Camera denied or requires HTTPS. Tap "Photo / Gallery" to snap a picture.', true);
+      }
+    }
+
+    async function captureAndOCR() {
+      const video = document.getElementById('batchVideo');
+      if (!batchStream || !video.videoWidth) {
+        setStatus('Start Live Camera first, or use "Photo / Gallery".', true);
+        return;
+      }
+      const canvas = document.getElementById('captureCanvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+      showPreview(dataUrl);
+      await runOCR(dataUrl);
+    }
+
+    async function handleImageUploadOCR(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (ev) => {
+        showPreview(ev.target.result);
+        await runOCR(ev.target.result);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function showPreview(src) {
+      const img = document.getElementById('previewImg');
+      document.getElementById('batchVideo').style.display = 'none';
+      img.src = src;
+      img.style.display = 'block';
+    }
+
+    // ---------- OCR & Regex Parser (Indian Medicine Strip) ----------
+    async function runOCR(imageSrc) {
+      setStatus('Scanning Batch Info via OCR... Please wait 3-6 seconds.');
+      try {
+        const res = await Tesseract.recognize(imageSrc, 'eng');
+        const text = res.data.text || '';
+        document.getElementById('rawOcrCard').style.display = 'block';
+        document.getElementById('rawOcrText').value = text;
+        parseBatchText(text);
+        setStatus('OCR completed! Verify extracted fields below.');
+        toast('Batch info extracted!');
+      } catch (err) {
+        setStatus('OCR failed. Make sure internet is on for first load or image is clear.', true);
+      }
+    }
+
+    function parseBatchText(raw) {
+      const text = raw.replace(/\r/g, '\n');
+
+      // Batch No.
+      const batchMatch = text.match(/(?:B\.?\s*No|Batch\s*No|Batch)\s*[:.\-]?\s*([A-Z0-9\-\/]{4,16})/i);
+      if (batchMatch) document.getElementById('fBatch').value = batchMatch[1].trim();
+
+      // Mfg Date
+      const mfgMatch = text.match(/(?:Mfg\.?\s*(?:Date|Dt)?|MFD)\s*[:.\-]?\s*((?:0[1-9]|1[0-2])[\/\-\.](?:20\d{2}|\d{2})|[A-Z]{3}[\s\-\.]?\d{2,4})/i);
+      if (mfgMatch) document.getElementById('fMfg').value = mfgMatch[1].trim();
+
+      // Expiry Date
+      const expMatch = text.match(/(?:Exp\.?\s*(?:Date|Dt)?|Expiry\s*Date)\s*[:.\-]?\s*((?:0[1-9]|1[0-2])[\/\-\.](?:20\d{2}|\d{2})|[A-Z]{3}[\s\-\.]?\d{2,4})/i);
+      if (expMatch) document.getElementById('fExp').value = expMatch[1].trim();
+
+      // MRP
+      const mrpMatch = text.match(/(?:M\.?R\.?P\.?|Rs\.?|₹)\s*(?:per.*?)?[:.\-]?\s*(\d{1,5}(?:\.\d{1,2})?)/i);
+      if (mrpMatch) document.getElementById('fMrp').value = parseFloat(mrpMatch[1]).toFixed(2);
+    }
+
+    // ---------- Barcode Scanner ----------
+    function startBarcodeCamera() {
+      stopAllCameras();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus('Live barcode camera blocked on file:// or content://. Use "Scan From Photo"!', true);
+        return;
+      }
+      html5Qr = new Html5Qrcode('barcodeReader');
+      html5Qr.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 240, height: 140 } },
+        (decodedText) => onBarcodeScanned(decodedText),
+        () => {}
+      ).then(() => {
+        clearStatus();
+      }).catch(() => {
+        setStatus('Camera denied or requires HTTPS. Tap "Scan From Photo" instead.', true);
+      });
+    }
+
+    async function handleBarcodeFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        if (!html5Qr) html5Qr = new Html5Qrcode('barcodeReader');
+        const decodedText = await html5Qr.scanFile(file, true);
+        onBarcodeScanned(decodedText);
+      } catch (err) {
+        setStatus('No barcode found in photo. Try a clearer close-up.', true);
+      }
+    }
+
+    function onBarcodeScanned(code) {
+      document.getElementById('fBarcode').value = code;
+      const found = inventory.find(i => i.barcode === code);
+      if (found) {
+        document.getElementById('fName').value = found.name;
+        document.getElementById('fBatch').value = found.batch;
+        document.getElementById('fMfg').value = found.mfg;
+        document.getElementById('fExp').value = found.exp;
+        document.getElementById('fMrp').value = found.mrp;
+        toast('Found in inventory: ' + found.name);
+      } else {
+        toast('Barcode scanned: ' + code);
+      }
+      setStatus('Barcode: ' + code);
+    }
+
+    // ---------- Inventory ----------
+    function getFormObj() {
+      return {
+        id: Date.now().toString(),
+        name: document.getElementById('fName').value.trim(),
+        barcode: document.getElementById('fBarcode').value.trim(),
+        batch: document.getElementById('fBatch').value.trim(),
+        mfg: document.getElementById('fMfg').value.trim(),
+        exp: document.getElementById('fExp').value.trim(),
+        mrp: parseFloat(document.getElementById('fMrp').value) || 0,
+        qty: parseInt(document.getElementById('fQty').value) || 0,
+        billQty: parseInt(document.getElementById('fBillQty').value) || 1
+      };
+    }
+
+    function saveToInventory() {
+      const item = getFormObj();
+      if (!item.name || item.mrp <= 0) return toast('Enter Medicine Name & MRP');
+      const existing = inventory.find(i =>
+        (item.barcode && i.barcode === item.barcode) ||
+        (i.name.toLowerCase() === item.name.toLowerCase() && i.batch === item.batch)
+      );
+      if (existing) {
+        existing.qty += item.qty;
+        existing.mrp = item.mrp;
+        existing.exp = item.exp || existing.exp;
+        toast('Stock updated!');
+      } else {
+        inventory.unshift(item);
+        toast('Added to Inventory!');
+      }
+      saveData();
+    }
+
+    function isExpiringSoon(expStr) {
+      if (!expStr || !expStr.includes('/')) return false;
+      const parts = expStr.split('/');
+      const m = parseInt(parts[0]), y = parseInt(parts[1].length === 2 ? '20' + parts[1] : parts[1]);
+      if (!m || !y) return false;
+      const expDate = new Date(y, m, 0);
+      const diffDays = (expDate - new Date()) / (1000 * 60 * 60 * 24);
+      return diffDays <= 60;
+    }
+
+    function renderInventory() {
+      const q = (document.getElementById('invSearch').value || '').toLowerCase();
+      const filtered = inventory.filter(i =>
+        i.name.toLowerCase().includes(q) ||
+        (i.batch || '').toLowerCase().includes(q) ||
+        (i.barcode || '').toLowerCase().includes(q)
+      );
+      document.getElementById('invCount').textContent = inventory.length;
+      const box = document.getElementById('inventoryList');
+      if (!filtered.length) {
+        box.innerHTML = '<div class="card" style="text-align:center;color:#64748b;">No medicines saved yet.</div>';
+        return;
+      }
+      box.innerHTML = filtered.map(i => {
+        const expTag = isExpiringSoon(i.exp) ? '<span class="tag tag-exp">EXP SOON</span>' : '';
+        const lowTag = i.qty <= 5 ? '<span class="tag tag-low">LOW STOCK</span>' : '<span class="tag tag-ok">IN STOCK</span>';
+        return `
+          <div class="item-card">
+            <div class="item-info">
+              <h4>${i.name} ${expTag}${lowTag}</h4>
+              <div class="item-meta">
+                Batch: <b>${i.batch || '-'}</b> | Exp: <b>${i.exp || '-'}</b><br>
+                MRP: <b>₹${Number(i.mrp).toFixed(2)}</b> | Stock: <b>${i.qty}</b>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <button class="btn btn-primary btn-sm" onclick="addInvToCart('${i.id}')">+ Bill</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteInv('${i.id}')">Del</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function deleteInv(id) {
+      inventory = inventory.filter(i => i.id !== id);
+      saveData();
+      renderInventory();
+    }
+
+    // ---------- Cart & Billing ----------
+    function addFormToCart() {
+      const item = getFormObj();
+      if (!item.name || item.mrp <= 0) return toast('Enter Medicine Name & MRP');
+      cart.push({ name: item.name, batch: item.batch, exp: item.exp, mrp: item.mrp, qty: item.billQty });
+      updateCartBadge();
+      toast('Added to Bill Cart!');
+    }
+
+    function addInvToCart(id) {
+      const found = inventory.find(i => i.id === id);
+      if (!found) return;
+      const inCart = cart.find(c => c.name === found.name && c.batch === found.batch);
+      if (inCart) inCart.qty += 1;
+      else cart.push({ name: found.name, batch: found.batch, exp: found.exp, mrp: found.mrp, qty: 1 });
+      updateCartBadge();
+      toast(found.name + ' added to Bill');
+    }
+
+    function updateCartBadge() {
+      document.getElementById('cartBadge').textContent = cart.reduce((s, c) => s + c.qty, 0);
+    }
+
+    function calcTotals() {
+      const sub = cart.reduce((s, c) => s + c.mrp * c.qty, 0);
+      const discP = parseFloat(document.getElementById('billDiscount').value) || 0;
+      const gstP = parseFloat(document.getElementById('billGst').value) || 0;
+      const discAmt = sub * (discP / 100);
+      const taxable = sub - discAmt;
+      const gstAmt = taxable * (gstP / 100);
+      return { sub, discP, discAmt, gstP, gstAmt, grand: taxable + gstAmt };
+    }
+
+    function renderCart() {
+      const box = document.getElementById('cartList');
+      if (!cart.length) {
+        box.innerHTML = '<div style="text-align:center;color:#64748b;padding:12px;">Cart is empty.</div>';
+        document.getElementById('cartTotal').textContent = '₹0.00';
+        return;
+      }
+      box.innerHTML = cart.map((c, idx) => `
+        <div class="item-card">
+          <div class="item-info">
+            <h4>${c.name}</h4>
+            <div class="item-meta">Batch: ${c.batch || '-'} | ₹${c.mrp.toFixed(2)} × ${c.qty} = <b>₹${(c.mrp * c.qty).toFixed(2)}</b></div>
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="removeCart(${idx})">✕</button>
+        </div>`).join('');
+      const t = calcTotals();
+      document.getElementById('cartTotal').textContent = '₹' + t.grand.toFixed(2);
+    }
+
+    function removeCart(idx) {
+      cart.splice(idx, 1);
+      updateCartBadge();
+      renderCart();
+    }
+
+    function clearCart() {
+      cart = [];
+      updateCartBadge();
+      renderCart();
+    }
+
+    function finalizeAndPrint() {
+      if (!cart.length) return toast('Cart is empty!');
+      const t = calcTotals();
+      const bill = {
+        invNo: 'BMH-' + String(history.length + 1).padStart(4, '0'),
+        date: new Date().toLocaleString(),
+        cust: document.getElementById('custName').value || 'Walk-in Customer',
+        doc: document.getElementById('docName').value || '-',
+        items: [...cart],
+        ...t
+      };
+      history.unshift(bill);
+
+      // Deduct stock
+      cart.forEach(c => {
+        const inv = inventory.find(i => i.name === c.name && i.batch === c.batch);
+        if (inv) inv.qty = Math.max(0, inv.qty - c.qty);
+      });
+      saveData();
+
+      document.getElementById('printArea').innerHTML = `
+        <h2 style="text-align:center;">${settings.name}</h2>
+        <p style="text-align:center;font-size:0.8rem;">${settings.addr}</p>
+        <hr style="margin:8px 0;" />
+        <p style="font-size:0.82rem;"><b>Bill No:</b> ${bill.invNo} | <b>Date:</b> ${bill.date}<br>
+        <b>Patient:</b> ${bill.cust} | <b>Dr:</b> ${bill.doc}</p>
+        <table class="bill-table">
+          <thead><tr><th>Item</th><th>Batch/Exp</th><th>Qty</th><th>Amt</th></tr></thead>
+          <tbody>
+            ${bill.items.map(i => `<tr><td>${i.name}</td><td>${i.batch || '-'} / ${i.exp || '-'}</td><td>${i.qty}</td><td>₹${(i.mrp*i.qty).toFixed(2)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+        <p style="text-align:right;font-size:0.85rem;">
+          Subtotal: ₹${bill.sub.toFixed(2)}<br>
+          Discount (${bill.discP}%): -₹${bill.discAmt.toFixed(2)}<br>
+          GST (${bill.gstP}%): +₹${bill.gstAmt.toFixed(2)}<br>
+          <b style="font-size:1.05rem;">Grand Total: ₹${bill.grand.toFixed(2)}</b>
+        </p>`;
+      window.print();
+      clearCart();
+      toast('Bill saved: ' + bill.invNo);
+    }
+
+    function shareWhatsApp() {
+      if (!cart.length) return toast('Cart is empty!');
+      const t = calcTotals();
+      let msg = `*${settings.name}*\nPatient: ${document.getElementById('custName').value || 'Walk-in'}\n\n`;
+      cart.forEach(c => {
+        msg += `${c.name} (${c.batch || '-'}) x${c.qty} = ₹${(c.mrp * c.qty).toFixed(2)}\n`;
+      });
+      msg += `\n*Grand Total: ₹${t.grand.toFixed(2)}*`;
+      window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    }
+
+    // ---------- History & Exports ----------
+    function saveSettings() {
+      settings.name = document.getElementById('shopName').value.trim() || 'BIDISHA MEDICAL HALL';
+      settings.addr = document.getElementById('shopAddr').value.trim();
+      saveData();
+      toast('Settings saved!');
+    }
+
+    function renderHistory() {
+      document.getElementById('histCount').textContent = history.length;
+      const box = document.getElementById('historyList');
+      if (!history.length) {
+        box.innerHTML = '<div style="color:#64748b;text-align:center;">No bills yet.</div>';
+        return;
+      }
+      box.innerHTML = history.map(b => `
+        <div class="item-card">
+          <div class="item-info">
+            <h4>${b.invNo} — ${b.cust}</h4>
+            <div class="item-meta">${b.date} | ${b.items.length} items | <b>₹${b.grand.toFixed(2)}</b></div>
+          </div>
+        </div>`).join('');
+    }
+
+    function exportCSV() {
+      let csv = 'Name,Barcode,Batch,Mfg,Exp,MRP,Qty\n';
+      inventory.forEach(i => {
+        csv += `"${i.name}","${i.barcode}","${i.batch}","${i.mfg}","${i.exp}",${i.mrp},${i.qty}\n`;
+      });
+      downloadFile(csv, 'medical_inventory.csv', 'text/csv');
+    }
+
+    function exportJSON() {
+      downloadFile(JSON.stringify({ inventory, history, settings }, null, 2), 'medical_backup.json', 'application/json');
+    }
+
+    function downloadFile(content, name, type) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([content], { type }));
+      a.download = name;
+      a.click();
+    }
+  </script>
+</body>
+</html>
